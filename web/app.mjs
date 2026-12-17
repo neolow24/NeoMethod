@@ -30,7 +30,10 @@ function go(route){if(loading&&s)return;if(s?.route==='ai'&&route!=='ai')invalid
 function openGoal(code){s.goal.selected=code;s.goal.search='';s.goal.quality='all';go('goals');requestAnimationFrame(()=>document.getElementById('goal-detail')?.scrollIntoView({block:'start'}));}
 function openComparison(code,filters=s.filters){s.compare.goal=code;s.compare.classes=filters.class_ids?Array.isArray(filters.class_ids)?[...filters.class_ids]:[filters.class_ids]:null;s.compare.language=filters.languages??'';s.compare.period=filters.periods??'';go('comparison');}
 function openPlanning(ids){const same=JSON.stringify([...s.plan.classes].sort())===JSON.stringify([...ids].sort());if(!same){if(!guard())return;s.clearPlan();s.plan.classes=[...ids];s.plan.mode=ids.length===1?'class':'template';}go('planning');}
-function openAI(ctx){selectAIContext(s,ctx);go('ai');}
+function openAI(ctx){
+ if(ctx==='goal'&&!s.goal.selected)s.goal.selected=s.filters.goal_codes||s.analysis().overall.problem_goals[0]||s.analysis().scope.goal_codes[0]||'';
+ selectAIContext(s,ctx);go('ai');
+}
 function openJuryLesson(){s.goal.selected=JURY_GOAL;openAI('goal');}
 function startJury(){
  if(juryNeedsReload(s)){load(true,true);return;}
@@ -59,10 +62,14 @@ function render(){
  const start=performance.now(),focused=document.activeElement?.id,oldFocusTag=document.activeElement?.tagName;
  const route=ROUTES.find(r=>r[0]===s.route)??ROUTES[0];
  const simple=s.view==='simple',title=simple?teacherTitles[route[0]]:[route[1],route[2]];
- const navItem=([k,label])=>el('a',{href:'#'+k,class:k===route[0]?'active':'','aria-current':k===route[0]?'page':null,on:{click:e=>{e.preventDefault();go(k);}}},icon(k),simple?teacherTitles[k][0]:label);
+ const navItem=([k,label])=>el('a',{href:'#'+k,class:k===route[0]?'active':'','aria-current':k===route[0]?'page':null,on:{click:e=>{e.preventDefault();
+  if(k==='ai'&&['goals','comparison','planning','overview'].includes(s.route)){
+   openAI(s.route==='goals'?'goal':s.route);return;
+  }
+  go(k);}}},icon(k),simple?teacherTitles[k][0]:label);
  const more=el('details',{class:'nav-more'},el('summary',{},'Дополнительно'),ROUTES.filter(r=>!primary.includes(r[0])).map(navItem));more.open=!simple||s.moreOpen||!primary.includes(route[0]);more.querySelector('summary').addEventListener('click',()=>{s.moreOpen=!more.open;});
  const nav=el('nav',{class:'nav','aria-label':'Основная навигация'},ROUTES.filter(r=>primary.includes(r[0])).map(navItem),more);
- const sidebar=el('aside',{id:'sidebar',class:'sidebar'+(s.mobile?' open':'')},el('div',{class:'brand'},el('div',{class:'brand-mark','aria-hidden':'true'},'N'),el('div',{},el('div',{class:'brand-title'},'NeoMethod ',el('span',{},'AI')),el('div',{class:'brand-sub'},'Помощник учителя'))),el('div',{class:'nav-label'},'Рабочее пространство'),nav,el('div',{class:'sidebar-foot'},el('div',{class:'side-status'},el('i',{}),'Работает локально'),el('div',{},'N TEAM · NeoMethod AI'),el('div',{},'Версия 1.0.2')));
+ const sidebar=el('aside',{id:'sidebar',class:'sidebar'+(s.mobile?' open':'')},el('div',{class:'brand'},el('div',{class:'brand-mark','aria-hidden':'true'},'N'),el('div',{},el('div',{class:'brand-title'},'NeoMethod ',el('span',{},'AI')),el('div',{class:'brand-sub'},'Помощник учителя'))),el('div',{class:'nav-label'},'Рабочее пространство'),nav,el('div',{class:'sidebar-foot'},el('div',{class:'side-status'},el('i',{}),'Расчёты на устройстве'),el('div',{},'N TEAM · NeoMethod AI'),el('div',{},'Версия 1.0.3')));
  let content;
  try{content=(simple&&teacherPages[route[0]]?teacherPages[route[0]]:route[3])(s,handlers);}catch(e){content=errorBox(e);}
  const main=el('main',{id:'content',class:'main',tabindex:'-1'},el('div',{class:'heading'},el('div',{},el('h1',{},title[0]),el('p',{},title[1])),el('div',{class:'actions'},(!simple||route[0]!=='overview')&&['overview','goals','comparison','planning'].includes(route[0])?button('Объяснить методистом',()=>openAI(({overview:'overview',goals:'goal',comparison:'comparison',planning:'planning'})[route[0]]),'secondary',{id:'open-ai'}):null,!simple&&route[0]==='overview'?button('Открыть приоритетную цель',()=>{const code=s.analysis().overall.problem_goals[0];if(code)openGoal(code);else go('goals');},'secondary',{id:'demo-scenario'}):null)),s.notice?el('div',{class:'notice'},alert(s.notice)):null,s.jury?juryStrip():null,content,el('footer',{class:'footer'},'NeoMethod AI · N TEAM'));
@@ -86,7 +93,7 @@ async function load(reload=false,jury=false){
  }catch(e){if(s){s.notice='Не удалось загрузить встроенный набор. Текущие данные сохранены.';render();return;}root.replaceChildren(el('main',{class:'boot'},el('h1',{},'Не удалось загрузить данные'),errorBox(e),button('Повторить',()=>load(false),'primary'),el('p',{class:'section-note'},'Откройте приложение через локальный HTTP-сервер или статический hosting.')));}
  finally{loading=false;}
 }
-window.addEventListener('hashchange',()=>{if(s){if(s.route==='ai'&&routeFromHash()!=='ai')invalidateAI(s);s.route=routeFromHash();s.mobile=false;s.notice='';render();window.scrollTo(0,0);document.getElementById('content')?.focus({preventScroll:true});}});
+window.addEventListener('hashchange',()=>{if(s){if(s.route==='ai'&&routeFromHash()!=='ai'){invalidateAI(s);s.ai.checkId++;s.ai.connection='idle';s.ai.verified=false;}s.route=routeFromHash();s.mobile=false;s.notice='';render();window.scrollTo(0,0);document.getElementById('content')?.focus({preventScroll:true});}});
 window.addEventListener('keydown',e=>{if(e.key==='Escape'&&s?.mobile){s.mobile=false;render();document.getElementById('mobile-menu')?.focus();}});
 window.addEventListener('beforeunload',e=>{if(s?.hasUnsavedWork()){e.preventDefault();e.returnValue='';}});
 document.querySelector('.skip').addEventListener('click',e=>{e.preventDefault();document.getElementById('content')?.focus();});

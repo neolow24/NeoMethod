@@ -5,18 +5,38 @@ const exact=(x,ks)=>!!x&&typeof x==='object'&&!Array.isArray(x)&&Object.keys(x).
 const fail=code=>{throw Object.assign(Error(code),{code})};
 const text=(x,n)=>typeof x==='string'&&x.trim().length>0&&x.length<=n&&!/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/.test(x);
 const array=(x,max,check)=>Array.isArray(x)&&x.length<=max&&x.every(check);
-const privateText=/\b(?:\d{12}|AIza[\w-]{20,}|sk-[\w-]{20,})\b|[\w.+-]+@[\w.-]+\.[a-z]{2,}|(?:\+7|\+8)[\s()-]*\d[\d\s()-]{8,14}|(?:ИИН|ЖСН|паспорт|номер\s+телефона|адрес\s+проживания)\s*[:=]/iu;
+const privateText=/(?:sb_secret_[a-z0-9_-]{12,}|bearer\s+[a-z0-9._-]{12,}|eyJ[\w-]{12,}\.eyJ[\w-]+\.[\w-]+|(?:ФИО|аты-жөні|имя ученика)\s*[:=])|\b(?:\d{12}|AIza[\w-]{20,}|sk-[\w-]{20,})\b|[\w.+-]+@[\w.-]+\.[a-z]{2,}|(?:\+7|\+8)[\s()-]*\d[\d\s()-]{8,14}|(?:ИИН|ЖСН|паспорт|номер\s+телефона|адрес\s+проживания)\s*[:=]/iu;
 export function validateQuestion(q){if(!text(q,MAX_QUESTION))fail('INVALID_QUESTION');if(privateText.test(q))fail('PRIVATE_TEXT');return q.trim()}
-export function requestedCount(q){const words={один:1,одно:1,два:2,две:2,три:3,четыре:4,пять:5,шесть:6,семь:7,восемь:8,девять:9,десять:10,бір:1,екі:2,үш:3,төрт:4,бес:5,алты:6,жеті:7,сегіз:8,тоғыз:9,он:10};const m=q.match(/(?:^|\s)(\d{1,3}|[а-яёәіңғүұқөһ]+)\s*(?:задани[яйе]|упражнени[яйе]|задач[аи]?|пример[аов]*|вопрос[аов]*|тапсырма|есеп|жаттығу)/iu);if(!m)return null;const n=/^\d+$/.test(m[1])?Number(m[1]):words[m[1].toLowerCase()];if(n===undefined)return null;if(n<1||n>MAX_EXERCISES)fail('EXERCISE_LIMIT');return n}
+export function requestedCount(q){const words={один:1,одно:1,два:2,две:2,три:3,четыре:4,пять:5,шесть:6,семь:7,восемь:8,девять:9,десять:10,бір:1,екі:2,үш:3,төрт:4,бес:5,алты:6,жеті:7,сегіз:8,тоғыз:9,он:10};const m=q.match(/(?:^|[\s:])(\d+|один|одно|два|две|три|четыре|пять|шесть|семь|восемь|девять|десять|бір|екі|үш|төрт|бес|алты|жеті|сегіз|тоғыз|он)\s*(?:(?:сложных|разных|простых|новых|л[её]гких|сложные|разные|простые|новые|күрделі|жеңіл|жаңа)\s+)?(?:задани[яйе]|упражнени[яйе]|задач[аи]?|пример[аов]*|вопрос[аов]*|тапсырма|есеп|жаттығу)/iu);if(!m)return null;const n=/^\d+$/.test(m[1])?Number(m[1]):words[m[1].toLowerCase()];if(n===undefined)return null;if(!Number.isSafeInteger(n)||n<1||n>MAX_EXERCISES)fail('EXERCISE_LIMIT');return n}
 export function validateHistory(history){if(!array(history,MAX_HISTORY,h=>exact(h,['question','answer'])&&text(h.question,MAX_QUESTION)&&text(h.answer,4500)))fail('INVALID_HISTORY');for(const h of history){validateQuestion(h.question);if(privateText.test(h.answer))fail('PRIVATE_TEXT')}return history}
 export function requestSpec(q,history=[]){
  validateQuestion(q);validateHistory(history);
- const direct=requestedCount(q),follow=/(?:предыдущ|те же|эти задания|сложнее|легче|алдыңғы|қиынырақ|жеңілірек)/iu.test(q);
- let count=direct;if(count===null&&follow)for(let i=history.length-1;i>=0;i--){count=requestedCount(history[i].question);if(count!==null)break}
- const lesson=/план\s+(?:урока|занятия)|сабақ\s*жоспары/iu.test(q);
- const minutes=q.match(/(\d{1,3})\s*(?:минут|мин\b|минуттық)/iu);
- const duration=lesson&&minutes?Number(minutes[1]):null;if(duration!==null&&(duration<5||duration>120))fail('LESSON_DURATION');
- return {count,lesson,duration};
+ const direct=requestedCount(q),follow=/(?:предыдущие задания|предыдущие упражнения|предыдущие примеры|те же|эти задания|сложнее|легче|алдыңғы тапсырма|алдыңғы есеп|қиынырақ|жеңілірек)/iu.test(q);
+ let count=direct,topic=q;
+ if(count===null&&follow){
+  const previous=history.at(-1);
+  if(previous){
+   count=requestedCount(previous.question);
+   topic=previous.question;
+   try{
+    const xs=JSON.parse(previous.answer).exercises;
+    if(Array.isArray(xs)&&xs.length>0&&xs.length<=MAX_EXERCISES){
+     count=xs.length;
+     if(xs.every(x=>x.operation==='compare'))topic='сравнение дробей';
+    }
+   }catch{/* Plain or truncated previous text is allowed. */}
+  }
+ }
+ const comparison=count!==null&&/(?:сравн[а-яё]*\s+(?:обыкновенных\s+)?дроб|бөлшектерді\s+салыстыр)/iu.test(topic)&&!/(сложен|вычитан|қосу|азайту)/iu.test(topic);
+ const lesson=/план\s+(?:урока|занятия)|сабақ(?:тың)?\s*жоспар/iu.test(q);
+ const minutes=q.match(/(\d+)\s*(?:минут|мин(?:\.|\s|$)|минуттық)/iu);
+ 
+ const noPractice=/(?:без (?:отдельных )?(?:упражнений|заданий|примеров)|(?:тапсырма|жаттығу) қоспа|не добавляй (?:упражнения|задания))/iu.test(q);
+ const noLesson=/(?:без плана|без урока|только объясни|жоспар қоспа)/iu.test(q);
+ const usesLesson=!noLesson&&(lesson||/план следующего урока|поурочный план|план на урок|урок на|сабаққа жоспар/iu.test(q)||/(?:предыдущ|переведи|продолж|адаптируй|измени|алдыңғы)/iu.test(q)&&/(?:план|сабақ)/iu.test(history.at(-1)?.question??''));
+ const duration=usesLesson&&minutes?Number(minutes[1]):null;
+ if(duration!==null&&(duration<5||duration>120))fail('LESSON_DURATION');
+ return {count:noPractice?null:count,lesson:usesLesson,duration,comparison,noPractice};
 }
 const str={type:'string'},strings=(maxItems)=>({type:'array',items:str,maxItems});
 const obj=(properties)=>({type:'object',additionalProperties:false,properties,required:Object.keys(properties)});
@@ -47,9 +67,17 @@ export function validateChatResponse(r,e,q,history=[],duration=45){
  if(!exact(r,keys)||r.schema_version!==CHAT_VERSION||r.context_fingerprint!==e.fingerprint||!['ru','kk'].includes(r.language)||!text(r.explanation,9000)||!array(r.recommendations,10,x=>text(x,1500))||!array(r.limitations,8,x=>text(x,1000))||!array(r.follow_up,4,x=>text(x,500))||!array(r.evidence_refs,32,x=>typeof x==='string'&&e.facts.some(f=>f.evidence_id===x))||new Set(r.evidence_refs).size!==r.evidence_refs.length||!array(r.exercises,MAX_EXERCISES,x=>!!x)||!array(r.lesson,12,x=>exact(x,['minutes','activity'])&&Number.isInteger(x.minutes)&&x.minutes>=1&&x.minutes<=120&&text(x.activity,1200)))fail('UNVERIFIED_RESPONSE');
  if(/(?:на казахском|қазақша|қазақ тілінде)/iu.test(q)&&r.language!=='kk')fail('LANGUAGE_MISMATCH');
  if(/(?:на русском|орысша|орыс тілінде)/iu.test(q)&&r.language!=='ru')fail('LANGUAGE_MISMATCH');
+ // Do not present an unsolicited 45-minute lesson as an answer to an explanation.
+ r={...r,exercises:spec.noPractice?[]:r.exercises,lesson:spec.lesson?r.lesson:[]};
  if(spec.count!==null&&r.exercises.length!==spec.count)fail('EXERCISE_COUNT');
  if((spec.lesson&&!r.lesson.length)||(r.lesson.length&&r.lesson.reduce((a,x)=>a+x.minutes,0)!==(spec.duration??duration)))fail('LESSON_DURATION');
+ // Analytical percentages belong in linked fact cards. Fractions and hypothetical examples remain valid.
+ const prose=[r.explanation,...r.recommendations,...r.limitations,...r.follow_up,...r.lesson.map(x=>x.activity),...r.exercises.flatMap(x=>[x.prompt,x.answer])];
+ for(const t of prose){
+  if(/\d\s*(?:%|п\.\s*п\.|процент|пайыз)/iu.test(t)&&/(осво|класс|сынып|меңгер|прирост|учени|диагност|издани|e\d+|оқушы)/iu.test(t))fail('UNVERIFIED_STATISTIC');
+ }
  const exercises=r.exercises.map(checkedExercise);
+ if(spec.comparison&&exercises.some(x=>x.operation!=='compare'))fail('EXERCISE_OPERATION');
  if(new Set(exercises.map(x=>x.expression??x.prompt)).size!==exercises.length)fail('DUPLICATE_EXERCISES');
  return {raw:structuredClone(r),exercises,facts:r.evidence_refs.map(id=>e.facts.find(f=>f.evidence_id===id))};
 }

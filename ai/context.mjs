@@ -1,4 +1,4 @@
-// A closed selector. No questions, names, metadata, or student rows are sent to a provider.
+// Scope only. The explicit generative request separately sends the question and same-scope turns.
 import {filtersFrom,analysisSettings,planningSettings} from '../web/state.mjs';
 export const CONTEXTS=['overview','goal','comparison','sensitivity','planning','accepted'];
 export const INTENTS=['explain','limitations','practice','lesson','more_data'];
@@ -12,7 +12,7 @@ export function describe(state,type){
  if(type==='overview'||type==='goal'){
   const filters=filtersFrom(state.filters);
   if(type==='goal'){
-   const code=state.goal.selected||state.analysis().overall.problem_goals[0]||state.data.goals[0]?.goal_code;
+   const code=state.goal.selected||state.filters.goal_codes||state.analysis().overall.problem_goals[0]||state.analysis().scope.goal_codes[0];
    if(code)filters.goal_codes=[code];
   }
   return {type,filters,settings:analysisSettings(state.settings)};
